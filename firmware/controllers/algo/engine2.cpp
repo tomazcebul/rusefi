@@ -45,6 +45,45 @@ void EngineState::updateSparkSkip() {
 
 #define MAKE_HUMAN_READABLE_ADVANCE(advance) (advance > getEngineState()->engineCycle / 2 ? advance - getEngineState()->engineCycle : advance)
 
+static bool isSiameseInjectionConfigValid() {
+	for (size_t i = 0; i < engineConfiguration->cylindersCount; i++) {
+		if (engineConfiguration->injectionPhaseSelect[i] > 1) {
+			return false;
+		}
+	}
+	if (engineConfiguration->injectionWindowCheck) {
+		for (auto length : engineConfiguration->injectionWindowLength) {
+			if (length < 1 || length > 360) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+void EngineState::updateSiameseInjection(float rpm, float fuelLoad) {
+	if (getCurrentInjectionMode() != IM_SEQUENTIAL_SIAMESE) {
+		siameseInjectionState = SiameseInjectionState::NotSelected;
+	} else if (!isSiameseInjectionConfigValid()) {
+		warning(ObdCode::CUSTOM_ERR_INVALID_INJECTION_MODE, "Sequential siamese: invalid table selection or window, injecting as sequential");
+		siameseInjectionState = SiameseInjectionState::ConfigurationError;
+	} else {
+		siameseInjectionState = SiameseInjectionState::Active;
+	}
+
+	bool active = siameseInjectionState == SiameseInjectionState::Active;
+	injectionOffset2 = active ? getInjectionOffset2(rpm, fuelLoad) : injectionOffset;
+
+	auto& outputs = engine->outputChannels;
+	outputs.siameseInjectionState = static_cast<uint8_t>(siameseInjectionState);
+	outputs.injectionPhaseValue[0] = active ? static_cast<int16_t>(MAKE_HUMAN_READABLE_ADVANCE(injectionOffset)) : 0;
+	outputs.injectionPhaseValue[1] = active ? static_cast<int16_t>(MAKE_HUMAN_READABLE_ADVANCE(injectionOffset2)) : 0;
+	if (!active) {
+		outputs.injectionEndError[0] = 0;
+		outputs.injectionEndError[1] = 0;
+	}
+}
+
 void EngineState::periodicFastCallback() {
 	ScopePerf perf(PE::EngineStatePeriodicFastCallback);
 
@@ -107,6 +146,7 @@ void EngineState::periodicFastCallback() {
 		: 0;
 
 	injectionOffset = getInjectionOffset(rpm, fuelLoad);
+	updateSiameseInjection(rpm, fuelLoad);
 	engine->lambdaMonitor.update(rpm, fuelLoad);
 
 #if EFI_LAUNCH_CONTROL

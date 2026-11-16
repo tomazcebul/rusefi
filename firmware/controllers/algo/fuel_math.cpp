@@ -222,7 +222,8 @@ static float getBaseFuelMass(float rpm) {
 	return baseFuelMass;
 }
 
-angle_t getInjectionOffset(float rpm, float load) {
+template <typename TTable>
+static angle_t getInjectionOffsetFromTable(const TTable& table, float rpm, float load) {
 	if (std::isnan(rpm)) {
 		return 0; // error already reported
 	}
@@ -232,7 +233,7 @@ angle_t getInjectionOffset(float rpm, float load) {
 	}
 
 	angle_t value = interpolate3d(
-		config->injectionPhase,
+		table,
 		config->injPhaseLoadBins, load,
 		config->injPhaseRpmBins, rpm
 	);
@@ -247,6 +248,18 @@ angle_t getInjectionOffset(float rpm, float load) {
 	angle_t result = value;
 	wrapAngle(result, "inj offset#2", ObdCode::CUSTOM_ERR_6553);
 	return result;
+}
+
+angle_t getInjectionOffset(float rpm, float load) {
+	return getInjectionOffsetFromTable(config->injectionPhase, rpm, load);
+}
+
+angle_t getInjectionOffset2(float rpm, float load) {
+	return getInjectionOffsetFromTable(config->injectionPhase2, rpm, load);
+}
+
+bool isSequentialInjectionMode(injection_mode_e mode) {
+	return mode == IM_SEQUENTIAL || mode == IM_SEQUENTIAL_SIAMESE;
 }
 
 /**
@@ -265,6 +278,7 @@ int getNumberOfInjections(injection_mode_e mode) {
 		// holds one event per cylinder, so exactly one pulse is produced. #8345
 		return engineConfiguration->cylindersCount == 1 ? 1 : 2;
 	case IM_SEQUENTIAL:
+	case IM_SEQUENTIAL_SIAMESE:
 		return 1;
 	default:
 		// [tag:user_facing_ini_labels] "Mode" in the Injection INI dialog.
@@ -288,6 +302,7 @@ float getInjectionModeDurationMultiplier() {
 		return 1.0f / cylCount;
 	}
 	case IM_SEQUENTIAL:
+	case IM_SEQUENTIAL_SIAMESE:
 	case IM_SINGLE_POINT:
 		return 1;
 	case IM_BATCH:

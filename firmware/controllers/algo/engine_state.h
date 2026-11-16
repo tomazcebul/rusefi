@@ -13,6 +13,14 @@
 #include "trigger_decoder.h"
 #include "malfunction_central.h"
 
+enum class SiameseInjectionState : uint8_t {
+	// current injection mode is not IM_SEQUENTIAL_SIAMESE
+	NotSelected = 0,
+	Active = 1,
+	// invalid table selection or window: injects as IM_SEQUENTIAL
+	ConfigurationError = 2,
+};
+
 class EngineState : public engine_state_s {
 public:
 	EngineState();
@@ -77,6 +85,11 @@ public:
 	floatms_t injectionDurationStage2 = 0;
 
 	angle_t injectionOffset = 0;
+	// Sequential siamese: phase of the cylinders that select Injection Timing 2
+	angle_t injectionOffset2 = 0;
+	SiameseInjectionState siameseInjectionState = SiameseInjectionState::NotSelected;
+	// Checks the siamese configuration, sets siameseInjectionState and injectionOffset2; call after injectionOffset
+	void updateSiameseInjection(float rpm, float fuelLoad);
 
 	multispark_state multispark{};
 
