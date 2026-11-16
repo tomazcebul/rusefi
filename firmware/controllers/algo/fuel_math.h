@@ -24,6 +24,10 @@ int getNumberOfInjections(injection_mode_e mode);
 // fraction of the cycle fuel delivered by a single injection pulse in the current mode
 float getInjectionModeDurationMultiplier();
 angle_t getInjectionOffset(float rpm, float load);
+// Injection phase of the cylinders that select table 2 in sequential siamese mode
+angle_t getInjectionOffset2(float rpm, float load);
+// IM_SEQUENTIAL or IM_SEQUENTIAL_SIAMESE: one pulse per cylinder per cycle on the cylinder's own injector
+bool isSequentialInjectionMode(injection_mode_e mode);
 float getIatFuelCorrection();
 float getPostCrankingFuelCorrection();
 

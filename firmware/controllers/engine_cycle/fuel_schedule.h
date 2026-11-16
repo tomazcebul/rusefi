@@ -48,7 +48,11 @@ private:
 	bool updateInjectionAngle();
 
 	// Compute the injection start angle, compensating for injection duration and injection phase settings.
-	expected<float> computeInjectionAngle() const;
+	// pulseMs receives the pulse used for the Start/Center/End correction.
+	expected<float> computeInjectionAngle(floatms_t& pulseMs) const;
+
+	// Sequential siamese: end-angle error and window check of a pulse about to be scheduled
+	void updateSiameseDiagnostics(float startAngle, floatms_t pulseMs) const;
 
 	/**
 	 * This is a performance optimization for IM_SIMULTANEOUS fuel strategy.
@@ -58,6 +62,8 @@ private:
 	uint8_t ownIndex = 0xF;
 	uint8_t cylinderNumber = 0;
 	injection_mode_e m_injectionMode = IM_SEQUENTIAL;
+	// Pulse that injectionStartAngle was computed from
+	floatms_t plannedPulseMs = 0;
 
 	WallFuel wallFuel{};
 

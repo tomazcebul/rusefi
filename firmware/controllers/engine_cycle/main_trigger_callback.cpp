@@ -144,6 +144,8 @@ void InjectionEvent::onTriggerTooth(efitick_t nowNt, float currentPhase, float n
 	floatus_t durationUsStage1 = MS2US(injectionDurationStage1);
 	floatus_t durationUsStage2 = MS2US(injectionDurationStage2);
 
+	updateSiameseDiagnostics(eventAngle, injectionDurationStage1);
+
 	// Only bother with the second stage if it's long enough to be relevant
 	bool hasStage2Injection = durationUsStage2 > 50;
 	// [tag:injection_action_snapshot] Capture the same outputs for both stages

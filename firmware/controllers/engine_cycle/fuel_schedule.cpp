@@ -5,6 +5,8 @@
  */
 
 #include "pch.h"
+#include "fuel_math.h"
+#include "injector_model.h"
 
 // A fatal cut blocks new scheduling, not an already queued pulse. Its open
 // and close times were scheduled together; this callback doesn't use the tune.
@@ -66,6 +68,7 @@ CylinderMask InjectionEvent::calculateInjectorOutputMask() const {
 			return (1u << cylinderNumber) | (1u << twin);
 		}
 		case IM_SEQUENTIAL:
+		case IM_SEQUENTIAL_SIAMESE:
 			return 1u << cylinderNumber;
 		default:
 			return 0;
@@ -109,9 +112,16 @@ static float getInjectionAngleCorrection(float fuelMs, float oneDegreeUs) {
 	}
 }
 
+// Sequential siamese takes effect only while it is the current mode and its configuration is valid
+static bool isSiameseInjectionActive() {
+	return getCurrentInjectionMode() == IM_SEQUENTIAL_SIAMESE
+		&& getEngineState()->siameseInjectionState == SiameseInjectionState::Active;
+}
+
 // Returns the start angle of this injector in engine coordinates (0-720 for a 4 stroke),
 // or unexpected if unable to calculate the start angle due to missing information.
-expected<float> InjectionEvent::computeInjectionAngle() const {
+// pulseMs receives the pulse the Start/Center/End correction was computed from.
+expected<float> InjectionEvent::computeInjectionAngle(floatms_t& pulseMs) const {
 	floatus_t oneDegreeUs = getEngineRotationState()->getOneDegreeUs(); // local copy
 	if (std::isnan(oneDegreeUs)) {
 		// in order to have fuel schedule we need to have current RPM
@@ -120,9 +130,25 @@ expected<float> InjectionEvent::computeInjectionAngle() const {
 	}
 
 	float fuelMs = getEngineState()->injectionDuration;
+	floatus_t injectionOffset = getEngineState()->injectionOffset;
+	size_t offsetCylinder = cylinderNumber;
+
+	if (isSiameseInjectionActive()) {
+		// [tag:siamese_injection] The cylinder's own phase table and trimmed pulse, so that End timing
+		// ends the pulse where its table says. cylinderNumber is refreshed only after this
+		// calculation in update(), so take the cylinder from the firing-order position.
+		offsetCylinder = getCylinderNumberAtIndex(ownIndex);
+		if (engineConfiguration->injectionPhaseSelect[offsetCylinder] == 1) {
+			injectionOffset = getEngineState()->injectionOffset2;
+		}
+		float stage1Mass = getEngineState()->injectionMass[offsetCylinder] * (1 - getEngineState()->injectionStage2Fraction);
+		fuelMs = engine->module<InjectorModelPrimary>()->getInjectionDuration(stage1Mass);
+	}
+
 	if (std::isnan(fuelMs)) {
 		return unexpected;
 	}
+	pulseMs = fuelMs;
 
 	// injection phase may be scheduled by injection end, so we need to step the angle back
 	// for the duration of the injection
@@ -132,7 +158,6 @@ expected<float> InjectionEvent::computeInjectionAngle() const {
 	// pulse in crank degrees after this cylinder's compression TDC. Negative table
 	// values wrap through the engine cycle; subtract the selected duration correction
 	// before applying the cylinder's firing-order offset below. See Injection Timing help.
-	floatus_t injectionOffset = getEngineState()->injectionOffset;
 	if (std::isnan(injectionOffset)) {
 		// injection offset map not ready - we are not ready to schedule fuel events
 		return unexpected;
@@ -145,7 +170,7 @@ expected<float> InjectionEvent::computeInjectionAngle() const {
 	getTunerStudioOutputChannels()->injectionOffset = static_cast<int16_t>(openingAngle);
 
 	// Convert from cylinder-relative to cylinder-1-relative
-	openingAngle += getPerCylinderFiringOrderOffset(ownIndex, cylinderNumber);
+	openingAngle += getPerCylinderFiringOrderOffset(ownIndex, offsetCylinder);
 
 	efiAssert(ObdCode::CUSTOM_ERR_ASSERT, !std::isnan(openingAngle), "findAngle#3", false);
 	assertAngleRange(openingAngle, "findAngle#a33", ObdCode::CUSTOM_ERR_6544);
@@ -160,7 +185,8 @@ expected<float> InjectionEvent::computeInjectionAngle() const {
 }
 
 bool InjectionEvent::updateInjectionAngle() {
-	auto result = computeInjectionAngle();
+	floatms_t pulseMs = 0;
+	auto result = computeInjectionAngle(pulseMs);
 
 	if (result) {
 		// If injector duty cycle is high, lock injection SOI so that we
@@ -175,11 +201,61 @@ bool InjectionEvent::updateInjectionAngle() {
 		if (!m_hasStartAngle || !(lockForHighDuty || noFuel)) {
 			injectionStartAngle = result.Value;
 			m_hasStartAngle = true;
+			plannedPulseMs = pulseMs;
 		}
 
 		return true;
 	} else {
 		return false;
+	}
+}
+
+// A window end counts as inside up to this far beyond it, so that an exact fit is not counted
+static constexpr float injectionWindowToleranceDeg = 0.5f;
+
+// True if a pulse from startAngle lasting pulseDeg (degrees after the cylinder's compression TDC) lies in its window.
+// The end is measured from the start, so a pulse that runs around the cycle back into the window still counts.
+static bool isInInjectionWindow(float startAngle, float pulseDeg, size_t selection, float engineCycle) {
+	float fromStart = std::fmod(startAngle - engineConfiguration->injectionWindowStart[selection], engineCycle);
+	if (fromStart < 0) {
+		fromStart += engineCycle;
+	}
+	// a start just before the window, within the tolerance
+	if (fromStart >= engineCycle - injectionWindowToleranceDeg) {
+		fromStart -= engineCycle;
+	}
+	float length = engineConfiguration->injectionWindowLength[selection];
+	return fromStart <= length + injectionWindowToleranceDeg
+		&& fromStart + pulseDeg <= length + injectionWindowToleranceDeg;
+}
+
+void InjectionEvent::updateSiameseDiagnostics(float startAngle, floatms_t pulseMs) const {
+	if (m_injectionMode != IM_SEQUENTIAL_SIAMESE
+			|| getEngineState()->siameseInjectionState != SiameseInjectionState::Active) {
+		return;
+	}
+	floatus_t oneDegreeUs = getEngineRotationState()->getOneDegreeUs();
+	if (std::isnan(oneDegreeUs) || oneDegreeUs <= 0) {
+		return;
+	}
+
+	size_t selection = engineConfiguration->injectionPhaseSelect[cylinderNumber] == 1 ? 1 : 0;
+	auto& outputs = engine->outputChannels;
+
+	float endErrorDeg = MS2US(pulseMs - plannedPulseMs) / oneDegreeUs;
+	outputs.injectionEndError[selection] = static_cast<int16_t>(clampF(-360, endErrorDeg, 360));
+
+	if (!engineConfiguration->injectionWindowCheck) {
+		return;
+	}
+	// Start relative to the cylinder's compression TDC, like the window
+	float engineCycle = getEngineState()->engineCycle;
+	float start = startAngle - getPerCylinderFiringOrderOffset(ownIndex, cylinderNumber);
+	float pulseDeg = MS2US(pulseMs) / oneDegreeUs;
+	if (!isInInjectionWindow(start, pulseDeg, selection, engineCycle)) {
+		if (outputs.injectionWindowViolations[selection] < UINT16_MAX) {
+			outputs.injectionWindowViolations[selection]++;
+		}
 	}
 }
 
@@ -204,7 +280,7 @@ bool InjectionEvent::update() {
 	if (mode == IM_SIMULTANEOUS || mode == IM_SINGLE_POINT) {
 		// These modes only have one injector
 		injectorIndex = 0;
-	} else if (mode == IM_SEQUENTIAL || mode == IM_BATCH) {
+	} else if (isSequentialInjectionMode(mode) || mode == IM_BATCH) {
 		// Map order index -> cylinder index (firing order)
 		injectorIndex = getCylinderNumberAtIndex(ownIndex);
 	} else {

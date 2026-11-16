@@ -323,8 +323,10 @@ static CommunicationBlinkingTask communicationsBlinkingTask;
  * For example http://rusefi.com/forum/viewtopic.php?f=5&t=1085
  */
 static int packEngineMode() {
+	// injection mode bits 0-1 keep their place; bit 2 (IM_SEQUENTIAL_SIAMESE) goes to bit 8, above fuelAlgorithm
 	return (Enum2Underlying(engineConfiguration->fuelAlgorithm) << 4) +
-			(engineConfiguration->injectionMode << 2) +
+			((engineConfiguration->injectionMode & 3) << 2) +
+			((engineConfiguration->injectionMode >> 2) << 8) +
 			engineConfiguration->ignitionMode;
 }
 

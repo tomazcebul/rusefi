@@ -407,6 +407,7 @@ void setDefaultFuel() {
 	setTable(config->mapEstimateTable, 60);
 
 	setTable(config->injectionPhase, PORT_INJECTION_OFFSET);
+	setTable(config->injectionPhase2, PORT_INJECTION_OFFSET);
 
 	// Charge temperature estimation
 	engineConfiguration->tChargeMinRpmMinTps = 0.25;

@@ -366,6 +366,12 @@ typedef enum __attribute__ ((__packed__)) {
 	 * only one injector located in throttle body
 	 */
 	IM_SINGLE_POINT = 3,
+	/**
+	 * sequential injection for siamese-port engines: injects as IM_SEQUENTIAL, but each cylinder takes its
+	 * injection phase from the table chosen by injectionPhaseSelect, and End/Center timing uses the
+	 * cylinder's own trimmed pulse
+	 */
+	IM_SEQUENTIAL_SIAMESE = 4,
 
 } injection_mode_e;
 
