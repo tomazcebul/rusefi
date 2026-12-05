@@ -609,7 +609,7 @@ injection_mode_e getCurrentInjectionMode() {
 	auto mode = getEngineRotationState()->isCranking() ? engineConfiguration->crankingInjectionMode : engineConfiguration->injectionMode;
 
 #if EFI_SHAFT_POSITION_INPUT
-	if (mode == IM_SEQUENTIAL) {
+	if (isSequentialInjectionMode(mode)) {
 		auto& decoder = engine->triggerCentral.triggerState;
 
 		// [tag:injection_phase_sync] While engine phase is not known yet but a cam input will

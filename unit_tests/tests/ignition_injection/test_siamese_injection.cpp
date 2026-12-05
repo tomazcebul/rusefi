@@ -450,3 +450,37 @@ TEST(SiameseInjection, CrankingToRunningTransition) {
 		EXPECT_EQ(1u << getCylinderNumberAtIndex(i), engine->injectionEvents.elements[i].calculateInjectorOutputMask()) << i;
 	}
 }
+
+// Like Sequential, Sequential siamese injects in batch until the cam gives the engine phase:
+// pulses timed off a guessed phase land 360 degrees away from their window half the time.
+TEST(SiameseInjection, BatchUntilPhaseSync) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->injectionMode = IM_SEQUENTIAL_SIAMESE;
+	engineConfiguration->crankingInjectionMode = IM_SEQUENTIAL_SIAMESE;
+	engineConfiguration->cranking.rpm = 500;
+	engine->rpmCalculator.setRpmValue(1000);
+	setArrayValues(engineConfiguration->injectionPhaseSelect, 0);
+
+	auto& decoder = engine->triggerCentral.triggerState;
+	decoder.setNeedsDisambiguation(true, /*expectDisambiguation*/ true);
+	ASSERT_FALSE(decoder.hasSynchronizedPhase());
+
+	EXPECT_EQ(IM_BATCH, getCurrentInjectionMode());
+	engine->engineState.updateSiameseInjection(1000, 50);
+	EXPECT_EQ(SiameseInjectionState::NotSelected, engine->engineState.siameseInjectionState);
+
+	// cam syncs: sequential siamese right away
+	decoder.syncEnginePhase(/*divider*/ 2, /*remainder*/ 0, /*engineCycle*/ 720);
+	ASSERT_TRUE(decoder.hasSynchronizedPhase());
+	EXPECT_EQ(IM_SEQUENTIAL_SIAMESE, getCurrentInjectionMode());
+	engine->engineState.updateSiameseInjection(1000, 50);
+	EXPECT_EQ(SiameseInjectionState::Active, engine->engineState.siameseInjectionState);
+
+	// phase lost on a trigger error: back to batch until the cam syncs again
+	decoder.onTriggerError();
+	EXPECT_EQ(IM_BATCH, getCurrentInjectionMode());
+
+	// without a cam input phase never arrives: sequential siamese as configured
+	decoder.setNeedsDisambiguation(true, /*expectDisambiguation*/ false);
+	EXPECT_EQ(IM_SEQUENTIAL_SIAMESE, getCurrentInjectionMode());
+}

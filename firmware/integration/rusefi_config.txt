@@ -2000,8 +2000,8 @@ end_struct
 
 	! --- Sequential siamese injection (injection_mode_e IM_SEQUENTIAL_SIAMESE) ---
 	uint8_t[MAX_CYLINDER_COUNT iterate] injectionPhaseSelect;Sequential siamese: injection timing table used by this cylinder, 1 = Injection Timing, 2 = Injection Timing 2. On a siamese-port engine select 2 for the cylinders that open their inlet valve second in their port (classic Mini and MGB: cylinders 1 and 4).;"", 1, 1, 1, 2, 0
-	int16_t[2 iterate] injectionWindowStart;Sequential siamese: start of the injection window of Injection Timing 1 and 2, crank degrees relative to the cylinder's compression TDC, same convention as the timing tables.;"deg", 1, 0, -720, 720, 0
-	uint16_t[2 iterate] injectionWindowLength;Sequential siamese: length of the injection window of Injection Timing 1 and 2.;"deg", 1, 0, 1, 360, 0
+	int16_t[2 iterate] injectionWindowStart;Sequential siamese: start of the injection window, crank degrees relative to the cylinder's compression TDC, same convention as the timing tables. Window 1 belongs to Injection Timing (table 1), window 2 to Injection Timing 2. This field: window;"deg", 1, 0, -720, 720, 0
+	uint16_t[2 iterate] injectionWindowLength;Sequential siamese: length of the injection window. Window 1 belongs to Injection Timing (table 1), window 2 to Injection Timing 2. This field: window;"deg", 1, 0, 1, 360, 0
 
 	uint16_t launchRpmThreshold;Launch RPM Threshold: when above 0, launch only engages if the activation switch (button/clutch) is pressed at or below this RPM, and stays latched while held - even past this RPM. This lets a standing launch (switch pressed low, revved up) coexist with flat shift / torque reduction (switch blipped high during an upshift). 0 disables the gate (legacy behavior).;"rpm", 1, 0, 0, 20000, 0
 
